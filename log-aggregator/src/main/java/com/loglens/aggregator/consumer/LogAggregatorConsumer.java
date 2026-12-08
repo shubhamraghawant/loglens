@@ -11,10 +11,15 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.SendResult;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
 
 @Slf4j
@@ -32,30 +37,35 @@ public class LogAggregatorConsumer {
 
     @KafkaListener(topics = "logs.raw", groupId = "loglens-aggregator",
                    containerFactory = "kafkaListenerContainerFactory")
-    public void consume(LogEntry logEntry) {
-        try {
-            // Persist log entry
-            LogEntryEntity entity = LogEntryEntity.builder()
+    @Transactional
+    public void consumeBatch(List<LogEntry> entries) {
+        if (entries == null || entries.isEmpty()) {
+            return;
+        }
+
+        Instant now = Instant.now();
+        List<LogEntryEntity> logEntities = new ArrayList<>(entries.size());
+        List<AlertEntity> pendingAlerts = new ArrayList<>();
+        List<AlertEvent> pendingEvents = new ArrayList<>();
+
+        for (LogEntry logEntry : entries) {
+            if (logEntry == null || logEntry.level() == null) {
+                continue;
+            }
+            logEntities.add(LogEntryEntity.builder()
                     .id(logEntry.id())
                     .serviceName(logEntry.serviceName())
                     .level(logEntry.level().name())
                     .message(logEntry.message())
                     .timestamp(logEntry.timestamp())
                     .traceId(logEntry.traceId())
-                    .createdAt(Instant.now())
-                    .build();
-            logEntryRepository.save(entity);
-            logsProcessed.incrementAndGet();
+                    .createdAt(now)
+                    .build());
 
-            log.debug("Saved log [{}] from {} - {}", logEntry.level(), logEntry.serviceName(), logEntry.id());
-
-            // Evaluate thresholds
             Optional<AlertEntity> maybeAlert = alertEngine.evaluate(logEntry);
             maybeAlert.ifPresent(alert -> {
-                alertRepository.save(alert);
-                alertsFired.incrementAndGet();
-
-                AlertEvent event = new AlertEvent(
+                pendingAlerts.add(alert);
+                pendingEvents.add(new AlertEvent(
                         alert.getId(),
                         alert.getServiceName(),
                         logEntry.level(),
@@ -64,13 +74,40 @@ public class LogAggregatorConsumer {
                         60,
                         alert.getCreatedAt(),
                         alert.getSeverity()
-                );
-                alertKafkaTemplate.send("logs.alerts", alert.getId(), event);
-                log.warn("Alert fired and published: [{}] {} - {} events", alert.getSeverity(),
-                        alert.getServiceName(), alert.getCount());
+                ));
             });
-        } catch (Exception e) {
-            log.error("Error processing log entry {}: {}", logEntry.id(), e.getMessage(), e);
+        }
+
+        if (!logEntities.isEmpty()) {
+            logEntryRepository.saveAll(logEntities);
+            logsProcessed.addAndGet(logEntities.size());
+            log.debug("Batch saved {} log entries", logEntities.size());
+        }
+
+        if (!pendingAlerts.isEmpty()) {
+            alertRepository.saveAll(pendingAlerts);
+            alertsFired.addAndGet(pendingAlerts.size());
+
+            for (AlertEvent event : pendingEvents) {
+                CompletableFuture<SendResult<String, AlertEvent>> future =
+                        alertKafkaTemplate.send("logs.alerts", event.id(), event);
+                if (future != null) {
+                    future.whenComplete((res, ex) -> {
+                        if (ex != null) {
+                            log.error("Failed to publish alert {}: {}", event.id(), ex.getMessage(), ex);
+                        } else {
+                            log.warn("Alert fired and published: [{}] {} - {} events",
+                                    event.severity(), event.serviceName(), event.count());
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    public void consume(LogEntry logEntry) {
+        if (logEntry != null) {
+            consumeBatch(List.of(logEntry));
         }
     }
 

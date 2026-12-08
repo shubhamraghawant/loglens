@@ -1,22 +1,24 @@
-FROM eclipse-temurin:21-jdk-alpine AS builder
+FROM maven:3.9.6-eclipse-temurin-21-alpine AS build
 WORKDIR /workspace
 
-COPY pom.xml pom.xml
+COPY pom.xml .
 COPY common/pom.xml common/pom.xml
-COPY log-producer/pom.xml log-producer/pom.xml
-COPY log-aggregator/pom.xml log-aggregator/pom.xml
-COPY log-query-api/pom.xml log-query-api/pom.xml
-
 COPY common/src common/src
+COPY log-producer/pom.xml log-producer/pom.xml
 COPY log-producer/src log-producer/src
-COPY log-aggregator/src log-aggregator/src
-COPY log-query-api/src log-query-api/src
 
-RUN apk add --no-cache maven && \
-    mvn -pl common,log-producer -am clean package -DskipTests -B
+RUN mvn clean package -pl common,log-producer -am -DskipTests -B
 
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
-COPY --from=builder /workspace/log-producer/target/*.jar app.jar
+
+RUN addgroup -S loglens && adduser -S loglens -G loglens
+USER loglens
+
+COPY --from=build /workspace/log-producer/target/*.jar app.jar
 EXPOSE 8091
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", \
+  "-Djava.security.egd=file:/dev/./urandom", \
+  "-XX:+UseContainerSupport", \
+  "-XX:MaxRAMPercentage=75.0", \
+  "-jar", "app.jar"]
