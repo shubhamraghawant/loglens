@@ -5,10 +5,12 @@ import com.loglens.query.repository.AlertRepository;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @RestController
@@ -24,13 +26,21 @@ public class AlertController {
     public ResponseEntity<List<AlertEntity>> getAlerts(
             @RequestParam(required = false) Boolean acknowledged,
             @RequestParam(required = false) String severity) {
-        if (severity != null) {
-            return ResponseEntity.ok(alertRepository.findBySeverityOrderByCreatedAtDesc(severity.toUpperCase()));
+        String normalizedSeverity = severity != null ? severity.toUpperCase(Locale.ROOT) : null;
+        if (acknowledged != null && normalizedSeverity != null) {
+            return ResponseEntity.ok(
+                    alertRepository.findByAcknowledgedAndSeverityOrderByCreatedAtDesc(acknowledged, normalizedSeverity));
         }
-        if (Boolean.FALSE.equals(acknowledged)) {
-            return ResponseEntity.ok(alertRepository.findByAcknowledgedFalseOrderByCreatedAtDesc());
+        if (normalizedSeverity != null) {
+            return ResponseEntity.ok(alertRepository.findBySeverityOrderByCreatedAtDesc(normalizedSeverity));
         }
-        return ResponseEntity.ok(alertRepository.findAll());
+        if (acknowledged != null) {
+            if (!acknowledged) {
+                return ResponseEntity.ok(alertRepository.findByAcknowledgedFalseOrderByCreatedAtDesc());
+            }
+            return ResponseEntity.ok(alertRepository.findByAcknowledgedOrderByCreatedAtDesc(true));
+        }
+        return ResponseEntity.ok(alertRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt")));
     }
 
     @GetMapping("/active")
@@ -42,8 +52,11 @@ public class AlertController {
     @PatchMapping("/{id}/acknowledge")
     @Operation(summary = "Acknowledge an alert")
     public ResponseEntity<AlertEntity> acknowledgeAlert(@PathVariable UUID id) {
-        return alertRepository.findById(id)
+        return alertRepository.findById(id.toString())
                 .map(alert -> {
+                    if (alert.isAcknowledged()) {
+                        return ResponseEntity.ok(alert);
+                    }
                     alert.setAcknowledged(true);
                     return ResponseEntity.ok(alertRepository.save(alert));
                 })

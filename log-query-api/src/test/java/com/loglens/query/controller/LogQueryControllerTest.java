@@ -8,12 +8,14 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -48,5 +50,21 @@ class LogQueryControllerTest {
     void shouldReturnServices() throws Exception {
         when(logEntryRepository.findDistinctServiceNames()).thenReturn(List.of("order-service", "payment-service"));
         mockMvc.perform(get("/api/v1/logs/services")).andExpect(status().isOk());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldFilterLogsByTimeRangeUsingSpecification() throws Exception {
+        when(logEntryRepository.findAll(any(Specification.class), any(PageRequest.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        mockMvc.perform(get("/api/v1/logs")
+                        .param("serviceName", "order-service")
+                        .param("level", "error")
+                        .param("from", "2026-01-01T00:00:00Z")
+                        .param("to", "2026-01-02T00:00:00Z"))
+                .andExpect(status().isOk());
+
+        verify(logEntryRepository).findAll(any(Specification.class), any(PageRequest.class));
     }
 }

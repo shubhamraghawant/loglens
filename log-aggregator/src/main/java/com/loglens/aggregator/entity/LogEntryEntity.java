@@ -2,6 +2,7 @@ package com.loglens.aggregator.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.springframework.data.domain.Persistable;
 
 import java.time.Instant;
 
@@ -9,14 +10,16 @@ import java.time.Instant;
 @Table(name = "log_entries", indexes = {
         @Index(name = "idx_log_service", columnList = "service_name"),
         @Index(name = "idx_log_level", columnList = "level"),
-        @Index(name = "idx_log_timestamp", columnList = "timestamp")
+        @Index(name = "idx_log_timestamp", columnList = "timestamp"),
+        @Index(name = "idx_log_created_at", columnList = "created_at"),
+        @Index(name = "idx_log_service_level_ts", columnList = "service_name, level, timestamp")
 })
 @Getter
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class LogEntryEntity {
+public class LogEntryEntity implements Persistable<String> {
 
     @Id
     @Column(nullable = false, length = 36)
@@ -39,6 +42,21 @@ public class LogEntryEntity {
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
+    @Transient
+    @Builder.Default
+    private boolean isNew = true;
+
+    @Override
+    public boolean isNew() {
+        return isNew;
+    }
+
+    @PostLoad
+    @PostPersist
+    void markNotNew() {
+        this.isNew = false;
+    }
 
     @PrePersist
     void prePersist() {

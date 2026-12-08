@@ -6,15 +6,23 @@ spring:
     username: loglens
     password: loglens123
     driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 30000
   jpa:
     hibernate:
       ddl-auto: validate
+    open-in-view: false
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
 
 server:
   port: 8093
+  compression:
+    enabled: true
+    min-response-size: 1024
 
 springdoc:
   api-docs:

@@ -9,10 +9,14 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -20,9 +24,11 @@ import java.util.UUID;
 public class LogSimulatorService {
 
     private static final String TOPIC = "logs.raw";
+    private static final Pattern FORMAT_SPECIFIER_PATTERN = Pattern.compile("%(?:\\d*\\.\\d+|\\d*)([dsf])");
     private final KafkaTemplate<String, LogEntry> kafkaTemplate;
     private final SimulationState simulationState;
-    private final Random random = new Random();
+
+    private record MessageTemplate(String template, List<Character> argTypes) {}
 
     private static final List<String> SERVICES = List.of(
             "order-service",
@@ -80,14 +86,23 @@ public class LogSimulatorService {
             )
     );
 
+    private static final Map<String, List<MessageTemplate>> PRECOMPILED_TEMPLATES =
+            SERVICE_MESSAGES.entrySet().stream().collect(Collectors.toUnmodifiableMap(
+                    Map.Entry::getKey,
+                    e -> e.getValue().stream()
+                            .map(t -> new MessageTemplate(t, extractArgTypes(t)))
+                            .toList()
+            ));
+
     @Scheduled(fixedDelay = 2000)
     public void emitSimulatedLog() {
         if (!simulationState.isRunning()) {
             return;
         }
-        String serviceName = SERVICES.get(random.nextInt(SERVICES.size()));
-        LogLevel level = weightedRandomLevel();
-        String message = generateMessage(serviceName, level);
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
+        String serviceName = SERVICES.get(rng.nextInt(SERVICES.size()));
+        LogLevel level = weightedRandomLevel(rng);
+        String message = generateMessage(serviceName, rng);
         LogEntry entry = new LogEntry(
                 UUID.randomUUID().toString(),
                 serviceName,
@@ -100,54 +115,57 @@ public class LogSimulatorService {
     }
 
     public void publishLog(LogEntry entry) {
-        kafkaTemplate.send(TOPIC, entry.id(), entry)
-                .whenComplete((result, ex) -> {
-                    if (ex != null) {
-                        log.error("Failed to publish log entry {}: {}", entry.id(), ex.getMessage());
-                    } else {
-                        log.debug("Published log [{}] {} - {}", entry.level(), entry.serviceName(), entry.message());
-                    }
-                });
+        var future = kafkaTemplate.send(TOPIC, entry.id(), entry);
+        if (future != null) {
+            future.whenComplete((result, ex) -> {
+                if (ex != null) {
+                    log.error("Failed to publish log entry {}: {}", entry.id(), ex.getMessage());
+                } else {
+                    log.debug("Published log [{}] {} - {}", entry.level(), entry.serviceName(), entry.message());
+                }
+            });
+        }
     }
 
-    private LogLevel weightedRandomLevel() {
-        int roll = random.nextInt(100);
+    private LogLevel weightedRandomLevel(ThreadLocalRandom rng) {
+        int roll = rng.nextInt(100);
         if (roll < 60) return LogLevel.INFO;
         else if (roll < 85) return LogLevel.WARN;
         else if (roll < 98) return LogLevel.ERROR;
         else return LogLevel.FATAL;
     }
 
-    private String generateMessage(String serviceName, LogLevel level) {
-        List<String> templates = SERVICE_MESSAGES.getOrDefault(serviceName, List.of("Log event from %s"));
-        String template = templates.get(random.nextInt(templates.size()));
-        // Fill in format parameters with random numbers
-        int count = countFormatSpecifiers(template);
-        Object[] args = new Object[count];
-        for (int i = 0; i < count; i++) {
-            args[i] = random.nextInt(100000);
+    private String generateMessage(String serviceName, ThreadLocalRandom rng) {
+        List<MessageTemplate> templates = PRECOMPILED_TEMPLATES.get(serviceName);
+        if (templates == null || templates.isEmpty()) {
+            return "Log event from " + serviceName;
+        }
+        MessageTemplate spec = templates.get(rng.nextInt(templates.size()));
+        List<Character> argTypes = spec.argTypes();
+        if (argTypes.isEmpty()) {
+            return spec.template();
+        }
+        Object[] args = new Object[argTypes.size()];
+        for (int i = 0; i < argTypes.size(); i++) {
+            if (argTypes.get(i) == 'f') {
+                args[i] = rng.nextDouble(10.0, 5000.0);
+            } else {
+                args[i] = rng.nextInt(100000);
+            }
         }
         try {
-            return String.format(template, args);
+            return String.format(spec.template(), args);
         } catch (Exception e) {
-            return template;
+            return spec.template();
         }
     }
 
-    private int countFormatSpecifiers(String template) {
-        int count = 0;
-        boolean inFormat = false;
-        for (int i = 0; i < template.length(); i++) {
-            if (template.charAt(i) == '%' && i + 1 < template.length()) {
-                char next = template.charAt(i + 1);
-                if (next == 'd' || next == 's' || next == 'f') {
-                    count++;
-                    i++;
-                } else if (Character.isDigit(next) || next == '.') {
-                    count++;
-                }
-            }
+    private static List<Character> extractArgTypes(String template) {
+        List<Character> types = new ArrayList<>();
+        Matcher matcher = FORMAT_SPECIFIER_PATTERN.matcher(template);
+        while (matcher.find()) {
+            types.add(matcher.group(1).charAt(0));
         }
-        return count;
+        return List.copyOf(types);
     }
 }
