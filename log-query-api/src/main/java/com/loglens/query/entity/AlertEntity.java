@@ -4,7 +4,6 @@ import jakarta.persistence.*;
 import lombok.Data;
 
 import java.time.Instant;
-import java.util.UUID;
 
 @Entity
 @Table(name = "alerts")
@@ -12,17 +11,28 @@ import java.util.UUID;
 public class AlertEntity {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private UUID id;
+    @Column(nullable = false, length = 36)
+    private String id;
 
+    @Column(name = "service_name", nullable = false, length = 100)
     private String serviceName;
+
+    @Column(nullable = false, length = 10)
     private String level;
-    private int count;
-    private int threshold;
-    private String message;
-    private String severity;
 
     @Column(nullable = false)
+    private int count;
+
+    @Column(nullable = false)
+    private int threshold;
+
+    @Column(columnDefinition = "TEXT")
+    private String message;
+
+    @Column(nullable = false, length = 20)
+    private String severity;
+
+    @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
     @Column(nullable = false)

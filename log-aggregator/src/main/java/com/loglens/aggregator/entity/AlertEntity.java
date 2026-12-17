@@ -2,6 +2,7 @@ package com.loglens.aggregator.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.springframework.data.domain.Persistable;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -10,14 +11,15 @@ import java.util.UUID;
 @Table(name = "alerts", indexes = {
         @Index(name = "idx_alert_service", columnList = "service_name"),
         @Index(name = "idx_alert_severity", columnList = "severity"),
-        @Index(name = "idx_alert_acknowledged", columnList = "acknowledged")
+        @Index(name = "idx_alert_acknowledged", columnList = "acknowledged"),
+        @Index(name = "idx_alert_created_at", columnList = "created_at")
 })
 @Getter
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class AlertEntity {
+public class AlertEntity implements Persistable<String> {
 
     @Id
     @Column(nullable = false, length = 36)
@@ -46,6 +48,21 @@ public class AlertEntity {
 
     @Column(nullable = false)
     private boolean acknowledged;
+
+    @Transient
+    @Builder.Default
+    private boolean isNew = true;
+
+    @Override
+    public boolean isNew() {
+        return isNew;
+    }
+
+    @PostLoad
+    @PostPersist
+    void markNotNew() {
+        this.isNew = false;
+    }
 
     @PrePersist
     void prePersist() {

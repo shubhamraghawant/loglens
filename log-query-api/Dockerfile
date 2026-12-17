@@ -1,13 +1,24 @@
-FROM maven:3.9-eclipse-temurin-21 AS build
-WORKDIR /app
-COPY ../pom.xml /app/parent-pom.xml
-COPY ../common /app/common
+FROM maven:3.9.6-eclipse-temurin-21-alpine AS build
+WORKDIR /workspace
+
 COPY pom.xml .
-COPY src ./src
-RUN mvn clean package -DskipTests -B -f /app/parent-pom.xml -pl common,log-query-api
+COPY common/pom.xml common/pom.xml
+COPY common/src common/src
+COPY log-query-api/pom.xml log-query-api/pom.xml
+COPY log-query-api/src log-query-api/src
+
+RUN mvn clean package -pl common,log-query-api -am -DskipTests -B
 
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
-COPY --from=build /app/log-query-api/target/*.jar app.jar
+
+RUN addgroup -S loglens && adduser -S loglens -G loglens
+USER loglens
+
+COPY --from=build /workspace/log-query-api/target/*.jar app.jar
 EXPOSE 8093
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", \
+  "-Djava.security.egd=file:/dev/./urandom", \
+  "-XX:+UseContainerSupport", \
+  "-XX:MaxRAMPercentage=75.0", \
+  "-jar", "app.jar"]
