@@ -25,6 +25,12 @@ services:
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092 || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
     networks:
       - loglens-network
 
@@ -39,6 +45,11 @@ services:
       - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U loglens -d loglens"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     networks:
       - loglens-network
 
@@ -53,7 +64,8 @@ services:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_PROFILES_ACTIVE: docker
     depends_on:
-      - kafka
+      kafka:
+        condition: service_healthy
     networks:
       - loglens-network
 
@@ -70,9 +82,17 @@ services:
       SPRING_DATASOURCE_PASSWORD: loglens123
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_PROFILES_ACTIVE: docker
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8092/actuator/health | grep -q UP || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     depends_on:
-      - kafka
-      - postgres
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
     networks:
       - loglens-network
 
@@ -89,8 +109,10 @@ services:
       SPRING_DATASOURCE_PASSWORD: loglens123
       SPRING_PROFILES_ACTIVE: docker
     depends_on:
-      - postgres
-      - log-aggregator
+      postgres:
+        condition: service_healthy
+      log-aggregator:
+        condition: service_healthy
     networks:
       - loglens-network
 

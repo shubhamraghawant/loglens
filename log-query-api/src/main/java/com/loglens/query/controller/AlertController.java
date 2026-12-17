@@ -7,6 +7,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -26,7 +27,7 @@ public class AlertController {
     public ResponseEntity<List<AlertEntity>> getAlerts(
             @RequestParam(required = false) Boolean acknowledged,
             @RequestParam(required = false) String severity) {
-        String normalizedSeverity = severity != null ? severity.toUpperCase(Locale.ROOT) : null;
+        String normalizedSeverity = StringUtils.hasText(severity) ? severity.trim().toUpperCase(Locale.ROOT) : null;
         if (acknowledged != null && normalizedSeverity != null) {
             return ResponseEntity.ok(
                     alertRepository.findByAcknowledgedAndSeverityOrderByCreatedAtDesc(acknowledged, normalizedSeverity));

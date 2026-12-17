@@ -37,7 +37,7 @@ public class LogEntryEntity implements Persistable<String> {
     @Column(nullable = false)
     private Instant timestamp;
 
-    @Column(name = "trace_id", length = 32)
+    @Column(name = "trace_id", length = 64)
     private String traceId;
 
     @Column(name = "created_at", nullable = false)

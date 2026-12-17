@@ -13,6 +13,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
@@ -39,16 +40,21 @@ public class LogQueryController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
 
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new IllegalArgumentException("'from' timestamp must not be after 'to' timestamp");
+        }
+
         int safePage = Math.max(0, page);
         int safeSize = Math.min(Math.max(1, size), MAX_PAGE_SIZE);
         PageRequest pageable = PageRequest.of(safePage, safeSize, Sort.by("timestamp").descending());
-        String normalizedLevel = level != null ? level.toUpperCase(Locale.ROOT) : null;
+        String normalizedService = StringUtils.hasText(serviceName) ? serviceName.trim() : null;
+        String normalizedLevel = StringUtils.hasText(level) ? level.trim().toUpperCase(Locale.ROOT) : null;
 
         if (from != null || to != null) {
             Specification<LogEntryEntity> spec = (root, query, cb) -> {
                 List<Predicate> predicates = new ArrayList<>();
-                if (serviceName != null) {
-                    predicates.add(cb.equal(root.get("serviceName"), serviceName));
+                if (normalizedService != null) {
+                    predicates.add(cb.equal(root.get("serviceName"), normalizedService));
                 }
                 if (normalizedLevel != null) {
                     predicates.add(cb.equal(root.get("level"), normalizedLevel));
@@ -64,10 +70,10 @@ public class LogQueryController {
             return ResponseEntity.ok(logEntryRepository.findAll(spec, pageable));
         }
 
-        if (serviceName != null && normalizedLevel != null) {
-            return ResponseEntity.ok(logEntryRepository.findByServiceNameAndLevel(serviceName, normalizedLevel, pageable));
-        } else if (serviceName != null) {
-            return ResponseEntity.ok(logEntryRepository.findByServiceName(serviceName, pageable));
+        if (normalizedService != null && normalizedLevel != null) {
+            return ResponseEntity.ok(logEntryRepository.findByServiceNameAndLevel(normalizedService, normalizedLevel, pageable));
+        } else if (normalizedService != null) {
+            return ResponseEntity.ok(logEntryRepository.findByServiceName(normalizedService, pageable));
         } else if (normalizedLevel != null) {
             return ResponseEntity.ok(logEntryRepository.findByLevel(normalizedLevel, pageable));
         }

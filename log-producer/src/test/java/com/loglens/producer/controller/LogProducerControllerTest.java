@@ -125,4 +125,16 @@ class LogProducerControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.running").value(false));
     }
+
+    @Test
+    void emitLog_invalidLevelEnum_returns400() throws Exception {
+        String badRequest = """
+                {"serviceName": "order-service", "level": "TRACE", "message": "Invalid level"}
+                """;
+
+        mockMvc.perform(post("/api/v1/logs/emit")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(badRequest))
+                .andExpect(status().isBadRequest());
+    }
 }

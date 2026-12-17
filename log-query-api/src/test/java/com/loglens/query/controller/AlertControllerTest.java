@@ -74,4 +74,10 @@ class AlertControllerTest {
 
         verify(alertRepository, never()).save(any());
     }
+
+    @Test
+    void shouldReturn400WhenAlertUuidIsMalformed() throws Exception {
+        mockMvc.perform(patch("/api/v1/alerts/not-a-uuid/acknowledge"))
+                .andExpect(status().isBadRequest());
+    }
 }

@@ -67,4 +67,23 @@ class LogQueryControllerTest {
 
         verify(logEntryRepository).findAll(any(Specification.class), any(PageRequest.class));
     }
+
+    @Test
+    void shouldReturn400WhenFromIsAfterTo() throws Exception {
+        mockMvc.perform(get("/api/v1/logs")
+                        .param("from", "2026-01-05T00:00:00Z")
+                        .param("to", "2026-01-01T00:00:00Z"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void shouldIgnoreBlankServiceNameFilter() throws Exception {
+        when(logEntryRepository.findAll(any(PageRequest.class))).thenReturn(new PageImpl<>(List.of()));
+
+        mockMvc.perform(get("/api/v1/logs")
+                        .param("serviceName", "   "))
+                .andExpect(status().isOk());
+
+        verify(logEntryRepository).findAll(any(PageRequest.class));
+    }
 }
